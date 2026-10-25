@@ -1,113 +1,101 @@
-# Binance Futures Testnet Trading Bot
+# Telegram AI Bot
 
-A Python command-line tool for placing MARKET and LIMIT orders on the **Binance USDT-M Futures Testnet**. It separates CLI parsing, configuration, validation, exchange access, order handling, exceptions and logging into small modules.
+A Java/Spring Boot application that connects a Telegram bot to a locally running Ollama model. Incoming text messages are sent to the Mistral model, and each prompt/reply pair is saved in MongoDB.
 
-> The configured endpoint is the Futures **testnet**. Do not change it to a live trading endpoint without a separate security and risk review.
+## How it works
 
-## Features in the code
+1. Telegram delivers a text message to the long-polling bot.
+2. `Telegram` passes the message to `Cservice`.
+3. `OllamaClient` sends a non-streaming request to `http://localhost:11434/api/generate` with model `mistral`.
+4. The model response is returned to Telegram.
+5. The message, response and timestamp are stored in MongoDB collection `cHistory`.
 
-- Place MARKET and LIMIT futures orders
-- BUY and SELL sides
-- Required-field and basic symbol/side/type/quantity/price validation
-- Binance API and network error handling through custom exceptions
-- Console summaries of requests and order responses
-- Rotating logs in `logs/trading.log`
-- Helper methods for current/mark prices, exchange information, server time, account balance, open orders, positions, order lookup and cancellation
-- Small connection-check scripts for API diagnostics
+The application also exposes a small REST interface for sending a prompt and deleting stored history for a date.
 
-The main CLI entry point currently places an order. The additional market-data and account/order-management methods are Python helpers, not separate CLI subcommands.
+## Technology
+
+- Java 17
+- Spring Boot 3.2.2
+- Telegram Bots Spring Boot starter 6.8.0
+- Spring Web
+- Spring Data MongoDB
+- Ollama with the Mistral model
 
 ## Requirements
 
-- Python 3.10+
-- Binance Futures Testnet API credentials
-- Network access to Binance Futures Testnet
+- Java 17
+- Maven
+- A reachable MongoDB instance
+- Ollama installed and running locally
+- The Mistral model downloaded in Ollama
+- A valid Telegram bot token
 
 ## Setup
 
-```bash
-git clone https://github.com/techy-nitin/Trading_Bot.git
-cd Trading_Bot
-python -m venv .venv
+1. Install and start Ollama.
+2. Download the model:
+
+   ```bash
+   ollama pull mistral
+   ```
+
+3. Ensure MongoDB is running and configure Spring Boot's MongoDB URI if the default local configuration is not appropriate.
+4. **Rotate the Telegram bot token before running.** The current source contains a hard-coded token in `Telegram.java`. Because the repository is public, treat that token as compromised. Replace the code with a newly generated token and preferably read it from an environment variable; do not commit the replacement token.
+5. From the `ChatBot` directory, start the app:
+
+   ```bash
+   mvn spring-boot:run
+   ```
+
+## REST endpoints
+
+### Send a prompt
+
+`POST /chat`
+
+Request:
+
+```json
+{
+  "message": "Explain recursion simply"
+}
 ```
 
-Activate the virtual environment:
+Response shape:
 
-```bash
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-
-# macOS / Linux
-source .venv/bin/activate
+```json
+{
+  "reply": "..."
+}
 ```
 
-Install dependencies and configure credentials:
+### Delete history for a date
 
-```bash
-pip install -r requirements.txt
-```
+`DELETE /chat/history?date=2026-10-25`
 
-Copy `.env.example` to `.env`, then fill in the **testnet** key and secret:
+The `date` value must use `YYYY-MM-DD`. This endpoint deletes saved records whose timestamp falls within that date.
 
-```env
-BINANCE_API_KEY=YOUR_BINANCE_TESTNET_API_KEY
-BINANCE_SECRET_KEY=YOUR_BINANCE_TESTNET_API_SECRET
-```
-
-Never commit `.env` or real API credentials.
-
-## Usage
-
-### MARKET order
-
-```bash
-python main.py --symbol BTCUSDT --side BUY --type MARKET --quantity 0.001
-```
-
-```bash
-python main.py --symbol BTCUSDT --side SELL --type MARKET --quantity 0.001
-```
-
-### LIMIT order
-
-A limit order requires `--price`:
-
-```bash
-python main.py --symbol BTCUSDT --side BUY --type LIMIT --quantity 0.001 --price 90000
-```
-
-```bash
-python main.py --symbol BTCUSDT --side SELL --type LIMIT --quantity 0.001 --price 130000
-```
-
-The examples are illustrative only; confirm symbol rules, quantity precision, price filters and testnet balances before submitting orders.
-
-## Useful files
+## Repository layout
 
 ```text
-bot/
-├── cli.py              # Command-line arguments
-├── client.py           # Shared Binance testnet client
-├── config.py           # Environment/configuration
-├── market_data.py      # Prices, exchange info and market data
-├── orders.py           # Order placement and account/order helpers
-├── validators.py       # Basic input validation
-├── exceptions.py       # Domain-specific errors
-└── logging_config.py   # Console and rotating-file logging
-main.py                 # CLI entry point
-future_api.py           # Futures account connection check
-test_api.py             # API credential/connectivity diagnostic
-requirements.txt
-.env.example
+Telegram_AI_Bot/
+└── ChatBot/
+    ├── src/main/java/com/example/ChatBot/
+    │   ├── ChatBotApplication.java
+    │   ├── Telegram.java
+    │   ├── Controller.java
+    │   ├── Cservice.java
+    │   ├── OllamaClient.java
+    │   ├── ChatHistory.java
+    │   ├── ChatRepository.java
+    │   ├── ChatRequest.java
+    │   └── ChatResponse.java
+    └── pom.xml
 ```
 
-## Logs and diagnostics
+## Current limitations and safety
 
-Logs are written to `logs/trading.log`; the rotating handler keeps bounded log files. `future_api.py` checks Futures account access. `test_api.py` is a manual API diagnostic and calls the Binance client account endpoint.
-
-## Limitations
-
-- This is an order-execution example, not a strategy or profitability engine.
-- It does not implement a trading signal, portfolio/risk sizing policy, stop-loss strategy or backtesting.
-- Validation is basic and does not replace exchange-side precision/filter validation.
-- The repository does not include a comprehensive automated test suite. Verify behavior against the testnet before use.
+- Each incoming message is sent as a standalone prompt. Stored history is not loaded into the model context, so this is not a persistent conversational-memory implementation.
+- The Ollama URL and model name are hard-coded in `OllamaClient`.
+- The REST history-deletion endpoint has no authentication or authorization in the current code. Keep this prototype on a trusted development environment until access control is added.
+- The existing test is a Spring application-context smoke test, not a full Telegram/Ollama integration test.
